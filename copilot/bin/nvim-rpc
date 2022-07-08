@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Usage:
+#   nvim-rpc lua 'return vim.api.nvim_buf_get_name(0)'   run a Lua chunk, print its return value
+#   nvim-rpc ex  'tabedit /path/to/file'                  run an Ex command, print its output
+#   nvim-rpc expr 'getcwd()'                              evaluate a Vimscript expression
+# Targets $NVIM, or $NVIM_SOCKET if set. Tables are returned as JSON.
+set -euo pipefail
+
+server="${NVIM_SOCKET:-${NVIM:-}}"
+if [[ -z "$server" ]]; then
+  echo "nvim-rpc: no \$NVIM or \$NVIM_SOCKET set" >&2
+  exit 1
+fi
+
+mode="${1:-}"
+shift || true
+code="${*:-}"
+
+# Vimscript single-quoted strings escape ' by doubling it.
+quote() { printf "'%s'" "${1//\'/\'\'}"; }
+
+case "$mode" in
+  lua)
+    expr="luaeval($(quote "(function() local __r = (function() $code
+end)() if type(__r) == 'table' then return vim.json.encode(__r) end return __r end)()"))"
+    ;;
+  ex) expr="execute($(quote "$code"))" ;;
+  expr) expr="$code" ;;
+  *)
+    echo "usage: nvim-rpc {lua|ex|expr} <code>" >&2
+    exit 2
+    ;;
+esac
+
+nvim --server "$server" --remote-expr "$expr"
+echo
